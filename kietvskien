@@ -1,0 +1,344 @@
+local Configs = {}
+
+Configs.ScriptName = "kietvskien"
+Configs.FarmXP_PER_KILL = 50
+Configs.BossXP = 1000
+Configs.FruitRespawnTime = 60
+Configs.ChestRespawnTime = 120
+Configs.MaxSpeed = 24
+Configs.NormalSpeed = 16
+Configs.Fishing_CatchChances = {
+    ["Common"] = 0.7,
+    ["Rare"] = 0.25,
+    ["Legendary"] = 0.05
+}
+Configs.BossSpawnInterval = 600
+
+return Configs
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
+local Players = game:GetService("Players")
+local Debris = game:GetService("Debris")
+
+local Configs = require(ReplicatedStorage:WaitForChild("Configs"))
+
+local Remote_RequestFarm = Instance.new("RemoteEvent", ReplicatedStorage)
+Remote_RequestFarm.Name = "RequestFarm"
+local Remote_PickChest = Instance.new("RemoteEvent", ReplicatedStorage)
+Remote_PickChest.Name = "PickChest"
+local Remote_RequestFruit = Instance.new("RemoteEvent", ReplicatedStorage)
+Remote_RequestFruit.Name = "RequestFruit"
+local Remote_CatchFish = Instance.new("RemoteFunction", ReplicatedStorage)
+Remote_CatchFish.Name = "CatchFish"
+
+Players.PlayerAdded:Connect(function(player)
+    local leaderstats = Instance.new("Folder")
+    leaderstats.Name = "leaderstats"
+    leaderstats.Parent = player
+    local xp = Instance.new("IntValue")
+    xp.Name = "XP"
+    xp.Value = 0
+    xp.Parent = leaderstats
+end)
+
+local function giveXP(player, amount)
+    local leader = player:FindFirstChild("leaderstats")
+    if leader and leader:FindFirstChild("XP") then
+        leader.XP.Value = leader.XP.Value + amount
+    end
+end
+
+Remote_RequestFarm.OnServerEvent:Connect(function(player, mobName)
+    if typeof(mobName) ~= "string" then return end
+    giveXP(player, Configs.FarmXP_PER_KILL)
+end)
+
+local chestFolder = Instance.new("Folder", workspace)
+chestFolder.Name = "ChestSpawns"
+
+Remote_PickChest.OnServerEvent:Connect(function(player, chestName)
+    local spawn = chestFolder:FindFirstChild(chestName)
+    if not spawn then return end
+    if not spawn:GetAttribute("Available") then return end
+    spawn:SetAttribute("Available", false)
+    giveXP(player, 200)
+    local reward = Instance.new("Part")
+    reward.Size = Vector3.new(1,1,1)
+    reward.Position = spawn.Position + Vector3.new(0,2,0)
+    reward.Anchored = true
+    reward.Parent = workspace
+    Debris:AddItem(reward, 10)
+    task.delay(Configs.ChestRespawnTime, function()
+        if spawn then spawn:SetAttribute("Available", true) end
+    end)
+end)
+
+local fruitTemplates = Instance.new("Folder", ServerStorage)
+fruitTemplates.Name = "FruitTemplates"
+
+local function spawnRandomFruit()
+    local spawns = workspace:FindFirstChild("FruitSpawns")
+    if not spawns then return end
+    for _,point in ipairs(spawns:GetChildren()) do
+        if math.random() < 0.2 then
+            local fruitNames = fruitTemplates:GetChildren()
+            if #fruitNames > 0 then
+                local pick = fruitNames[math.random(1,#fruitNames)]:Clone()
+                pick.Parent = workspace
+                Debris:AddItem(pick, Configs.FruitRespawnTime)
+            end
+        end
+    end
+end
+
+task.spawn(function()
+    while true do
+        spawnRandomFruit()
+        task.wait(30)
+    end
+end)
+
+Remote_CatchFish.OnServerInvoke = function(player)
+    local last = player:GetAttribute("LastFish") or 0
+    if tick() - last < 2 then return nil end
+    player:SetAttribute("LastFish", tick())
+
+    local r = math.random()
+    local result = "Common"
+    local chance = Configs.Fishing_CatchChances
+    if r <= chance.Legendary then
+        result = "Legendary"
+    elseif r <= chance.Rare + chance.Legendary then
+        result = "Rare"
+    end
+    if result == "Common" then
+        giveXP(player, 20)
+    elseif result == "Rare" then
+        giveXP(player, 80)
+    else
+        giveXP(player, 250)
+    end
+    return result
+end
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local player = Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local humanoid = character:WaitForChild("Humanoid")
+
+local Configs = require(game.ReplicatedStorage:WaitForChild("Configs"))
+
+local speedEnabled = false
+local function setSpeed(on)
+    if on then humanoid.WalkSpeed = Configs.MaxSpeed else humanoid.WalkSpeed = Configs.NormalSpeed end
+end
+
+UserInputService.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == Enum.KeyCode.LeftShift then
+        speedEnabled = not speedEnabled
+        setSpeed(speedEnabled)
+    end
+end)
+
+RunService.Heartbeat:Connect(function()
+    local hrp = character:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    local vel = hrp.Velocity
+    if math.abs(vel.Y) > 200 or hrp.Position.Y > 500 then
+        local spawn = workspace:FindFirstChild("SpawnLocation")
+        if spawn then
+            character:SetPrimaryPartCFrame(spawn.CFrame + Vector3.new(0,5,0))
+        else
+            player:LoadCharacter()
+        end
+    end
+end)
+
+local tool = script.Parent
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Remote_CatchFish = ReplicatedStorage:WaitForChild("CatchFish")
+
+tool.Activated:Connect(function()
+    local success, result = pcall(function()
+        return Remote_CatchFish:InvokeServer()
+    end)
+    if success and result then
+        print("You caught:", result)
+    end
+end)
+local Configs = {}
+
+Configs.ScriptName = "kietvskien"
+Configs.FarmXP_PER_KILL = 50
+Configs.BossXP = 1000
+Configs.FruitRespawnTime = 60
+Configs.ChestRespawnTime = 120
+Configs.MaxSpeed = 24
+Configs.NormalSpeed = 16
+Configs.Fishing_CatchChances = {
+    ["Common"] = 0.7,
+    ["Rare"] = 0.25,
+    ["Legendary"] = 0.05
+}
+Configs.BossSpawnInterval = 600
+
+return Configs
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
+local Players = game:GetService("Players")
+local Debris = game:GetService("Debris")
+
+local Configs = require(ReplicatedStorage:WaitForChild("Configs"))
+
+local Remote_RequestFarm = Instance.new("RemoteEvent", ReplicatedStorage)
+Remote_RequestFarm.Name = "RequestFarm"
+local Remote_PickChest = Instance.new("RemoteEvent", ReplicatedStorage)
+Remote_PickChest.Name = "PickChest"
+local Remote_RequestFruit = Instance.new("RemoteEvent", ReplicatedStorage)
+Remote_RequestFruit.Name = "RequestFruit"
+local Remote_CatchFish = Instance.new("RemoteFunction", ReplicatedStorage)
+Remote_CatchFish.Name = "CatchFish"
+
+Players.PlayerAdded:Connect(function(player)
+    local leaderstats = Instance.new("Folder")
+    leaderstats.Name = "leaderstats"
+    leaderstats.Parent = player
+    local xp = Instance.new("IntValue")
+    xp.Name = "XP"
+    xp.Value = 0
+    xp.Parent = leaderstats
+end)
+
+local function giveXP(player, amount)
+    local leader = player:FindFirstChild("leaderstats")
+    if leader and leader:FindFirstChild("XP") then
+        leader.XP.Value = leader.XP.Value + amount
+    end
+end
+
+Remote_RequestFarm.OnServerEvent:Connect(function(player, mobName)
+    if typeof(mobName) ~= "string" then return end
+    giveXP(player, Configs.FarmXP_PER_KILL)
+end)
+
+local chestFolder = Instance.new("Folder", workspace)
+chestFolder.Name = "ChestSpawns"
+
+Remote_PickChest.OnServerEvent:Connect(function(player, chestName)
+    local spawn = chestFolder:FindFirstChild(chestName)
+    if not spawn then return end
+    if not spawn:GetAttribute("Available") then return end
+    spawn:SetAttribute("Available", false)
+    giveXP(player, 200)
+    local reward = Instance.new("Part")
+    reward.Size = Vector3.new(1,1,1)
+    reward.Position = spawn.Position + Vector3.new(0,2,0)
+    reward.Anchored = true
+    reward.Parent = workspace
+    Debris:AddItem(reward, 10)
+    task.delay(Configs.ChestRespawnTime, function()
+        if spawn then spawn:SetAttribute("Available", true) end
+    end)
+end)
+
+local fruitTemplates = Instance.new("Folder", ServerStorage)
+fruitTemplates.Name = "FruitTemplates"
+
+local function spawnRandomFruit()
+    local spawns = workspace:FindFirstChild("FruitSpawns")
+    if not spawns then return end
+    for _,point in ipairs(spawns:GetChildren()) do
+        if math.random() < 0.2 then
+            local fruitNames = fruitTemplates:GetChildren()
+            if #fruitNames > 0 then
+                local pick = fruitNames[math.random(1,#fruitNames)]:Clone()
+                pick.Parent = workspace
+                Debris:AddItem(pick, Configs.FruitRespawnTime)
+            end
+        end
+    end
+end
+
+task.spawn(function()
+    while true do
+        spawnRandomFruit()
+        task.wait(30)
+    end
+end)
+
+Remote_CatchFish.OnServerInvoke = function(player)
+    local last = player:GetAttribute("LastFish") or 0
+    if tick() - last < 2 then return nil end
+    player:SetAttribute("LastFish", tick())
+
+    local r = math.random()
+    local result = "Common"
+    local chance = Configs.Fishing_CatchChances
+    if r <= chance.Legendary then
+        result = "Legendary"
+    elseif r <= chance.Rare + chance.Legendary then
+        result = "Rare"
+    end
+    if result == "Common" then
+        giveXP(player, 20)
+    elseif result == "Rare" then
+        giveXP(player, 80)
+    else
+        giveXP(player, 250)
+    end
+    return result
+end
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local player = Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local humanoid = character:WaitForChild("Humanoid")
+
+local Configs = require(game.ReplicatedStorage:WaitForChild("Configs"))
+
+local speedEnabled = false
+local function setSpeed(on)
+    if on then humanoid.WalkSpeed = Configs.MaxSpeed else humanoid.WalkSpeed = Configs.NormalSpeed end
+end
+
+UserInputService.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == Enum.KeyCode.LeftShift then
+        speedEnabled = not speedEnabled
+        setSpeed(speedEnabled)
+    end
+end)
+
+RunService.Heartbeat:Connect(function()
+    local hrp = character:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    local vel = hrp.Velocity
+    if math.abs(vel.Y) > 200 or hrp.Position.Y > 500 then
+        local spawn = workspace:FindFirstChild("SpawnLocation")
+        if spawn then
+            character:SetPrimaryPartCFrame(spawn.CFrame + Vector3.new(0,5,0))
+        else
+            player:LoadCharacter()
+        end
+    end
+end)
+
+local tool = script.Parent
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Remote_CatchFish = ReplicatedStorage:WaitForChild("CatchFish")
+
+tool.Activated:Connect(function()
+    local success, result = pcall(function()
+        return Remote_CatchFish:InvokeServer()
+    end)
+    if success and result then
+        print("You caught:", result)
+    end
+end)
